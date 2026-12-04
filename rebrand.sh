@@ -89,4 +89,47 @@ s = s.replace(fun_anchor, new_fun + fun_anchor, 1)
 p.write_text(s, encoding="utf-8")
 print("Плашка добавлена")
 PY
+echo "== Тема оформления как в ПК-лаунчере =="
+python3 - <<'PY'
+import pathlib
+p = pathlib.Path("ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/LauncherSettings.kt")
+if not p.exists():
+    print("WARN: LauncherSettings.kt не найден, тема не изменена")
+else:
+    s = p.read_text(encoding="utf-8")
+    n = 0
+    old = """        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ColorThemeType.DYNAMIC
+        else ColorThemeType.EMBERMIRE"""
+    if old in s: s = s.replace(old, "        ColorThemeType.CUSTOM", 1); n += 1
+    old = 'intSetting("launcherCustomColor", Color.Blue.toArgb())'
+    if old in s: s = s.replace(old, 'intSetting("launcherCustomColor", Color(0xFF7C3AED).toArgb())', 1); n += 1
+    old = 'enumSetting("launcherCustomPaletteStyle", PaletteStyle.TonalSpot)'
+    if old in s: s = s.replace(old, 'enumSetting("launcherCustomPaletteStyle", PaletteStyle.Vibrant)', 1); n += 1
+    old = 'enumSetting("launcherDarkMode", DarkMode.FollowSystem)'
+    if old in s: s = s.replace(old, 'enumSetting("launcherDarkMode", DarkMode.Enable)', 1); n += 1
+    p.write_text(s, encoding="utf-8")
+    print(f"Тема: применено правок {n} из 4")
+PY
+
+echo "== Встроенный мод Prefix Visuals =="
+python3 - <<'PY'
+import pathlib, shutil
+base = pathlib.Path("ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch")
+tpl = pathlib.Path("PrefixBuiltinMods.kt.txt")
+gl = base / "GameLauncher.kt"
+if not (base.exists() and tpl.exists() and gl.exists()):
+    print("WARN: не найден GameLauncher.kt или PrefixBuiltinMods.kt.txt, мод встроен не будет")
+else:
+    shutil.copyfile(tpl, base / "PrefixBuiltinMods.kt")
+    s = gl.read_text(encoding="utf-8")
+    anchor = "    override suspend fun launch(screenSize: IntSize): Int {\n"
+    if "PrefixBuiltinMods.install" in s:
+        print("Хук запуска уже есть")
+    elif anchor in s:
+        s = s.replace(anchor, anchor + "        PrefixBuiltinMods.install(activity, version)\n", 1)
+        gl.write_text(s, encoding="utf-8")
+        print("Хук запуска добавлен")
+    else:
+        print("WARN: не нашёл место для хука в GameLauncher.kt")
+PY
 echo "Готово"

@@ -1,0 +1,57 @@
+package com.movtery.zalithlauncher.game.launch
+
+import android.content.Context
+import com.movtery.zalithlauncher.game.addons.modloader.ModLoader
+import com.movtery.zalithlauncher.game.version.installed.Version
+import com.movtery.zalithlauncher.game.version.installed.VersionFolders
+import com.movtery.zalithlauncher.utils.logging.Logger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Prefix Mobile: перед запуском Fabric/Quilt-версии кладёт в папку mods встроенный мод Prefix Visuals
+ * и Fabric API (если в папке ещё нет своего). Файлы лежат в assets/prefix_mods/<версия Minecraft>/.
+ */
+object PrefixBuiltinMods {
+    private const val TAG = "PrefixBuiltinMods"
+    private const val ASSET_ROOT = "prefix_mods"
+    private const val MOD_FILE = "prefix-visuals.jar"
+    private const val API_FILE = "fabric-api-prefix.jar"
+
+    suspend fun install(context: Context, version: Version) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val info = version.getVersionInfo() ?: return@runCatching
+                if (!info.hasLoader(ModLoader.FABRIC) && !info.hasLoader(ModLoader.QUILT)) return@runCatching
+
+                val dir = "$ASSET_ROOT/${info.minecraftVersion}"
+                val available = context.assets.list(dir)?.toSet().orEmpty()
+                if (MOD_FILE !in available) return@runCatching //для этой версии встроенного мода нет
+
+                val modsDir = VersionFolders.MOD.getDir(version.getGameDir())
+                modsDir.mkdirs()
+
+                copyAsset(context, "$dir/$MOD_FILE", File(modsDir, MOD_FILE))
+
+                //Fabric API: свой не ставим, если пользователь уже установил его сам (иначе будет дубликат)
+                val ourApi = File(modsDir, API_FILE)
+                val userApi = modsDir.listFiles { f ->
+                    f.isFile && f.name.startsWith("fabric-api", ignoreCase = true) && f.name != API_FILE
+                }.orEmpty()
+                when {
+                    userApi.isNotEmpty() -> ourApi.delete()
+                    API_FILE in available -> copyAsset(context, "$dir/$API_FILE", ourApi)
+                }
+            }.onFailure {
+                Logger.warning(TAG, "Failed to install built-in Prefix mods", it)
+            }
+        }
+    }
+
+    private fun copyAsset(context: Context, assetPath: String, target: File) {
+        context.assets.open(assetPath).use { input ->
+            target.outputStream().use { input.copyTo(it) }
+        }
+    }
+}
