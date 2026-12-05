@@ -41,7 +41,14 @@ jobs:
 
       - name: Build mod
         working-directory: PrefixVisuals
-        run: gradle build --no-daemon -Pminecraft_version=${{ matrix.mc }} -Pyarn_mappings=${{ matrix.yarn }} -Pfabric_version=${{ matrix.api }} -Parchives_base_name=prefix-visuals-${{ matrix.mc }}-fabric
+        run: |
+          # Maven иногда отвечает 429 (слишком много запросов), поэтому до 3 попыток с паузой
+          for i in 1 2 3; do
+            gradle build --no-daemon -Pminecraft_version=${{ matrix.mc }} -Pyarn_mappings=${{ matrix.yarn }} -Pfabric_version=${{ matrix.api }} -Parchives_base_name=prefix-visuals-${{ matrix.mc }}-fabric && break
+            echo "Попытка $i не удалась, жду 45 секунд"
+            sleep 45
+          done
+          test -f build/libs/prefix-visuals-${{ matrix.mc }}-fabric-1.0.0.jar
 
       - name: Bundle mod and Fabric API
         env:
