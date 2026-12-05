@@ -6,7 +6,68 @@ on:
   workflow_dispatch:
 
 jobs:
+  mod:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mc: "1.21.1"
+            yarn: "1.21.1+build.3"
+            api: "0.102.0+1.21.1"
+          - mc: "1.21.4"
+            yarn: "1.21.4+build.8"
+            api: "0.119.2+1.21.4"
+          - mc: "1.21.5"
+            yarn: "1.21.5+build.1"
+            api: "0.119.5+1.21.5"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 8.12
+
+      - name: Build mod
+        working-directory: PrefixVisuals
+        run: gradle build --no-daemon -Pminecraft_version=${{ matrix.mc }} -Pyarn_mappings=${{ matrix.yarn }} -Pfabric_version=${{ matrix.api }} -Parchives_base_name=prefix-visuals-${{ matrix.mc }}-fabric
+
+      - name: Bundle mod and Fabric API
+        env:
+          MC: ${{ matrix.mc }}
+        run: |
+          mkdir -p "out/$MC"
+          cp "PrefixVisuals/build/libs/prefix-visuals-$MC-fabric-1.0.0.jar" "out/$MC/prefix-visuals.jar"
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          mc = os.environ["MC"]
+          url = ("https://api.modrinth.com/v2/project/fabric-api/version?game_versions="
+                 + urllib.parse.quote(json.dumps([mc])) + "&loaders=" + urllib.parse.quote(json.dumps(["fabric"])))
+          req = urllib.request.Request(url, headers={"User-Agent": "prefix-mobile-build"})
+          versions = json.load(urllib.request.urlopen(req))
+          files = versions[0]["files"]
+          f = next((x for x in files if x.get("primary")), files[0])
+          req = urllib.request.Request(f["url"], headers={"User-Agent": "prefix-mobile-build"})
+          with open(f"out/{mc}/fabric-api-prefix.jar", "wb") as o:
+              o.write(urllib.request.urlopen(req).read())
+          print("Fabric API:", f["filename"])
+          PY
+          ls -la "out/$MC"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mods-${{ matrix.mc }}
+          path: out
+          if-no-files-found: error
+
   build:
+    needs: mod
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -20,6 +81,14 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Download built-in mods
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: mods-*
+          merge-multiple: true
+          path: ZalithLauncher/src/main/assets/prefix_mods
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -68,6 +137,9 @@ jobs:
 
       - name: Rebrand to Prefix Mobile
         run: bash rebrand.sh
+
+      - name: Built-in mods in APK
+        run: find ZalithLauncher/src/main/assets/prefix_mods -type f 2>/dev/null || echo "Встроенных модов нет"
 
       - name: Build APK
         run: |
