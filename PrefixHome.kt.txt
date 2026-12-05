@@ -1,0 +1,258 @@
+@Composable
+fun LauncherScreen(
+    backStackViewModel: ScreenBackStackViewModel,
+    navigateToVersions: (Version) -> Unit,
+    onLaunchGame: (Version?) -> Unit,
+    onQuickPlayServer: (Version?, String) -> Unit,
+    onOpenLink: (String) -> Unit,
+    startGuideOnce: (GuideKeys.Keys) -> Unit,
+) {
+    // Prefix: главное меню как в ПК-версии (PrefixHero + список серверов)
+    BaseScreen(
+        screenKey = NormalNavKey.LauncherMain,
+        currentKey = backStackViewModel.mainScreen.currentKey
+    ) { isVisible ->
+        val toAccountManageScreen: () -> Unit = {
+            backStackViewModel.mainScreen.navigateTo(
+                screenKey = NormalNavKey.AccountManager(FirstLoginMenu.NONE)
+            )
+        }
+        val toVersionManageScreen: () -> Unit = {
+            backStackViewModel.mainScreen.removeAndNavigateTo(
+                remove = NestedNavKey.VersionSettings::class,
+                screenKey = NormalNavKey.VersionsManager
+            )
+        }
+        val toVersionSettingsScreen: () -> Unit = {
+            VersionsManager.currentVersion.value?.let { version ->
+                navigateToVersions(version)
+            }
+        }
+
+        val hero: @Composable (Modifier) -> Unit = { heroModifier ->
+            PrefixHero(
+                modifier = heroModifier,
+                toAccountManageScreen = toAccountManageScreen,
+                toVersionManageScreen = toVersionManageScreen,
+                toVersionSettingsScreen = toVersionSettingsScreen,
+                onPlay = { onLaunchGame(null) },
+            )
+        }
+
+        val servers: @Composable (Modifier) -> Unit = { serversModifier ->
+            CompositionLocalProvider(
+                LocalUriHandler provides object : UriHandler {
+                    override fun openUri(uri: String) {
+                        onOpenLink(uri)
+                    }
+                }
+            ) {
+                ContentMenu(
+                    modifier = serversModifier,
+                    isVisible = isVisible,
+                    onLaunchGame = { version -> onLaunchGame(version) },
+                    onQuickPlayServer = onQuickPlayServer,
+                    onOpenVersionSettings = navigateToVersions
+                )
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            if (maxWidth > maxHeight) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    hero(Modifier.weight(4f).fillMaxHeight())
+                    servers(Modifier.weight(6f).fillMaxHeight())
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    hero(Modifier.fillMaxWidth())
+                    servers(Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+/** Центральная часть главного меню: заголовок, аккаунт, версия и «Играть», как на ПК */
+@Composable
+private fun PrefixHero(
+    toAccountManageScreen: () -> Unit,
+    toVersionManageScreen: () -> Unit,
+    toVersionSettingsScreen: () -> Unit,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val version by VersionsManager.currentVersion.collectAsStateWithLifecycle()
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Prefix Mobile",
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    brush = Brush.verticalGradient(listOf(Color(0xFFC48DF9), Color(0xFFA855F7))),
+                    fontWeight = FontWeight.ExtraBold,
+                    shadow = Shadow(color = Color(0x99A855F7), blurRadius = 28f)
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = "Minecraft Java Edition",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.alpha(0.7f)
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            BackgroundCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                onClick = toAccountManageScreen,
+            ) {
+                AccountAvatarRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    avatarSize = 38.dp,
+                    placeholderSize = 34.dp,
+                    textSpacer = 0.dp,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            BackgroundCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                onClick = toVersionManageScreen,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val current = version
+                    if (current != null) {
+                        VersionIconImage(
+                            modifier = Modifier.size(40.dp),
+                            version = current,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            MarqueeText(
+                                text = current.getVersionName(),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            if (current.isValid()) {
+                                MarqueeText(
+                                    text = current.getVersionSummary(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                    } else {
+                        MarqueeText(
+                            modifier = Modifier.weight(1f),
+                            text = stringResource(R.string.versions_manage_no_versions),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_right_rounded),
+                        contentDescription = null
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            //большая кнопка «Играть»
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFA855F7), Color(0xFFEC4899))))
+                    .clickable {
+                        if (version == null) toVersionManageScreen() else onPlay()
+                    }
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    modifier = Modifier.size(24.dp),
+                    painter = painterResource(R.drawable.ic_play_arrow_filled),
+                    contentDescription = stringResource(R.string.main_launch_game),
+                    tint = Color.White
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Играть",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PrefixPill(
+                    modifier = Modifier.weight(1f),
+                    text = "Версии",
+                    onClick = toVersionManageScreen
+                )
+                PrefixPill(
+                    modifier = Modifier.weight(1f),
+                    text = "Настройки",
+                    onClick = toVersionSettingsScreen
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrefixPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFF15101F))
+            .border(1.dp, Color(0xFF2A2040), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = Color(0xFFE9D8FF),
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelLarge
+        )
+    }
+}
+

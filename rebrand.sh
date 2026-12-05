@@ -132,4 +132,190 @@ else:
     else:
         print("WARN: не нашёл место для хука в GameLauncher.kt")
 PY
+echo "== Меню как в ПК-версии =="
+python3 - <<'PY'
+import pathlib
+
+UI = pathlib.Path("ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens")
+
+def add_imports(text, imports):
+    missing = [i for i in imports if ("import " + i + "\n") not in text]
+    if not missing:
+        return text
+    block = "".join("import " + i + "\n" for i in missing)
+    idx = text.index("\nimport ") + 1
+    return text[:idx] + block + text[idx:]
+
+def patch(path, marker, edits, imports):
+    if not path.exists():
+        print("WARN:", path.name, "не найден"); return
+    s = path.read_text(encoding="utf-8")
+    if marker in s:
+        print(path.name, "уже изменён"); return
+    done = 0
+    for old, new in edits:
+        if old in s:
+            s = s.replace(old, new, 1); done += 1
+        else:
+            print("WARN: в", path.name, "не найден фрагмент:", old.strip().splitlines()[0][:60])
+    if done:
+        s = add_imports(s, imports)
+        path.write_text(s, encoding="utf-8")
+    print(f"{path.name}: применено правок {done} из {len(edits)}")
+
+# 1) MainScreen: тёмный фон со свечением и логотип PREFIX
+main_edits = [
+("""    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = backgroundColor,
+        contentColor = onBackgroundColor()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+        ) {
+            TopBar(""",
+"""    // Prefix: фон и свечение как в ПК-версии (только для тёмной темы без своего фона)
+    val prefixGlow = !isBackgroundValid && backgroundColor.luminance() < 0.5f
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = if (prefixGlow) Color(0xFF0A0612) else backgroundColor,
+        contentColor = onBackgroundColor()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    if (prefixGlow) {
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(Color(0x59A855F7), Color.Transparent),
+                                center = Offset(size.width * 0.1f, size.height * 0.05f),
+                                radius = size.minDimension * 0.95f
+                            )
+                        )
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(Color(0x40EC4899), Color.Transparent),
+                                center = Offset(size.width * 0.92f, size.height * 0.95f),
+                                radius = size.minDimension * 0.85f
+                            )
+                        )
+                    }
+                }
+        ) {
+            TopBar("""),
+("""                        Text(
+                            text = BuildKeys.LAUNCHER_IDENTIFIER,
+                            style = style,
+                            softWrap = softWarp,
+                            maxLines = maxLines
+                        )""",
+"""                        Text(
+                            modifier = Modifier.clickable { toMainScreen() },
+                            text = "PREFIX",
+                            style = style.copy(
+                                brush = Brush.verticalGradient(listOf(Color(0xFFC48DF9), Color(0xFFA855F7))),
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            ),
+                            softWrap = softWarp,
+                            maxLines = maxLines
+                        )"""),
+]
+patch(UI / "main/MainScreen.kt", "prefixGlow", main_edits, [
+    "androidx.compose.ui.graphics.Brush",
+    "androidx.compose.ui.graphics.Color",
+    "androidx.compose.ui.graphics.luminance",
+    "androidx.compose.ui.geometry.Offset",
+    "androidx.compose.ui.draw.drawBehind",
+    "androidx.compose.ui.text.font.FontWeight",
+    "androidx.compose.ui.unit.sp",
+])
+
+# 2) Главная: большая градиентная кнопка «Играть»
+home_edits = [
+("""            ScalingIconButton(
+                modifier = Modifier.padding(end = 8.dp),
+                onClick = {
+                    onLaunchGame(null)
+                }
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_play_arrow_filled),
+                    contentDescription = stringResource(R.string.main_launch_game),
+                )
+            }""",
+"""            // Prefix: большая градиентная кнопка «Играть», как в ПК-версии
+            Row(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFA855F7), Color(0xFFEC4899))))
+                    .clickable { onLaunchGame(null) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    modifier = Modifier.size(20.dp),
+                    painter = painterResource(R.drawable.ic_play_arrow_filled),
+                    contentDescription = stringResource(R.string.main_launch_game),
+                    tint = Color.White
+                )
+                Text(
+                    text = "Играть",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }"""),
+]
+patch(UI / "content/LauncherScreen.kt", "Prefix: большая градиентная кнопка", home_edits, [
+    "androidx.compose.foundation.background",
+    "androidx.compose.foundation.shape.RoundedCornerShape",
+    "androidx.compose.ui.draw.clip",
+    "androidx.compose.ui.graphics.Brush",
+    "androidx.compose.ui.graphics.Color",
+    "androidx.compose.ui.text.font.FontWeight",
+])
+PY
+echo "== Главный экран как в ПК-версии =="
+python3 - <<'PY'
+import pathlib
+path = pathlib.Path("ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/LauncherScreen.kt")
+block = pathlib.Path("PrefixHome.kt.txt")
+if not path.exists() or not block.exists():
+    print("WARN: LauncherScreen.kt или PrefixHome.kt.txt не найден, главный экран не изменён")
+else:
+    s = path.read_text(encoding="utf-8")
+    if "private fun PrefixHero(" in s:
+        print("Главный экран уже изменён")
+    else:
+        start = s.find("@Composable\nfun LauncherScreen(")
+        end = s.find("@Composable\nprivate fun ContentMenu(")
+        if start < 0 or end < 0 or end <= start:
+            print("WARN: не нашёл границы LauncherScreen, главный экран не изменён")
+        else:
+            s = s[:start] + block.read_text(encoding="utf-8") + s[end:]
+            need = [
+                "androidx.compose.foundation.background",
+                "androidx.compose.foundation.border",
+                "androidx.compose.foundation.rememberScrollState",
+                "androidx.compose.foundation.verticalScroll",
+                "androidx.compose.foundation.layout.widthIn",
+                "androidx.compose.foundation.shape.RoundedCornerShape",
+                "androidx.compose.ui.draw.clip",
+                "androidx.compose.ui.graphics.Brush",
+                "androidx.compose.ui.graphics.Color",
+                "androidx.compose.ui.graphics.Shadow",
+                "androidx.compose.ui.text.font.FontWeight",
+            ]
+            missing = [i for i in need if ("import " + i + "\n") not in s]
+            if missing:
+                idx = s.index("\nimport ") + 1
+                s = s[:idx] + "".join("import " + i + "\n" for i in missing) + s[idx:]
+            path.write_text(s, encoding="utf-8")
+            print("Главный экран заменён (PrefixHero)")
+PY
 echo "Готово"
